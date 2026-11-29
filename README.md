@@ -1,77 +1,89 @@
 # Terraform AWS SNS-SQS Fanout
 
-[![Terraform](https://img.shields.io/badge/Terraform-1.14.1+-623CE4?logo=terraform)](https://www.terraform.io/)
-[![AWS Provider](https://img.shields.io/badge/AWS_Provider-~6.0-FF9900?logo=amazon-aws)](https://registry.terraform.io/providers/hashicorp/aws/latest)
+[![Terraform](https://img.shields.io/badge/Terraform-~%3E%201.14-623CE4?logo=terraform)](https://www.terraform.io/)
+[![AWS Provider](https://img.shields.io/badge/AWS_Provider-%3E%3D%206.67-FF9900?logo=amazon-aws)](https://registry.terraform.io/providers/hashicorp/aws/latest)
+[![SNS module](https://img.shields.io/badge/terraform--aws--modules%2Fsns-~%3E%207.2-844FBA)](https://registry.terraform.io/modules/terraform-aws-modules/sns/aws/latest)
+[![SQS module](https://img.shields.io/badge/terraform--aws--modules%2Fsqs-~%3E%205.2-844FBA)](https://registry.terraform.io/modules/terraform-aws-modules/sqs/aws/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Maintained](https://img.shields.io/badge/Maintained-Yes-green.svg)](https://github.com/auztinorix/terraform-aws-sns-sqs-fanout)
 
-> **Infrastructure as Code** para implementar el patrón de mensajería **publicación/suscripción (pub/sub)** con la opción de fanout y/o filtrado usando Amazon SNS y Amazon SQS en AWS, y empleando Terraform como herramienta de aprovisionamiento. La solución soporta configuraciones **FIFO** y **Standard** queues para máxima flexibilidad para distintos escenarios de integración.
+Proyecto de Terraform que despliega el patrón **pub/sub con fanout** en AWS: un tópico **Amazon SNS** que distribuye mensajes a varias colas **Amazon SQS**, cada una con su propia política de filtrado. Soporta tópicos y colas **FIFO** y **Standard**.
 
-El objetivo es demostrar una arquitectura **orientada a eventos**, desacoplada, escalable y reusable, aplicable tanto a **entornos reales de producción** como a **casos de aprendizaje y referencia arquitectónica**.
-
----
-
-## 🎯 Propósito del proyecto
-
-Este proyecto tiene como finalidad:
-
-- Proveer un **ejemplo claro y modular** del patrón SNS → SQS Fanout
-- Servir como **arquitectura de referencia** para soluciones event-driven
-- Compartir **buenas prácticas de Terraform y AWS**
-- Contribuir al aprendizaje de la comunidad AWS
-
-Está orientado a:
-- Arquitectos de soluciones
-- Ingenieros cloud / platform
-- Equipos de integración y middleware
-- Miembros de la comunidad AWS
+Está construido sobre los módulos de la comunidad [terraform-aws-modules/sns/aws](https://registry.terraform.io/modules/terraform-aws-modules/sns/aws/latest) y [terraform-aws-modules/sqs/aws](https://registry.terraform.io/modules/terraform-aws-modules/sqs/aws/latest), en lugar de módulos locales.
 
 ---
 
-## 🗂️ ¿Qué hace este módulo?
-
-Este módulo crea una infraestructura completa de mensajería:
+## 🗂️ Qué crea
 
 ```mermaid
 graph LR
-    A[Publicadores] --> B[SNS Topic]
-    B --> C[SQS Queue 1]
-    B --> D[SQS Queue 2]
-    B --> E[SQS Queue N]
-    C --> F[Consumidores]
-    D --> F
-    E --> F
-    
-    style B fill:#FF9900
-    style C fill:#527FFF
-    style D fill:#527FFF
-    style E fill:#527FFF
+    P[Publicador] --> T[SNS Topic]
+    T -->|"destination = API"| Q1[SQS api]
+    T -->|"destination = EMAIL<br/>priority = HIGH / MEDIUM"| Q2[SQS email]
+    T -->|"sin filtro"| Q3[SQS audit]
+    Q1 --> C1[Consumidor]
+    Q2 --> C2[Consumidor]
+    Q3 --> C3[Consumidor]
+
+    style T fill:#FF9900
+    style Q1 fill:#527FFF
+    style Q2 fill:#527FFF
+    style Q3 fill:#527FFF
 ```
 
-**Características principales:**
-- ✅ **Enrutamiento inteligente** - Filtra mensajes a colas específicas
-- ✅ **FIFO o Standard** - Elige según tus necesidades
-- ✅ **Listo para producción** - Cifrado, políticas IAM, validaciones
-- ✅ **Multi-ambiente** - Soporte para dev, qas, staging, producción
-- ✅ **Optimizado en costos** - Mejores prácticas incluidas
+| Recurso | Cantidad | Módulo | Detalle |
+|---|---|---|---|
+| `aws_sns_topic` | 1 | `module.events_topic` | Cifrado con KMS, X-Ray opcional, FIFO opcional |
+| `aws_sns_topic_policy` | 1 | `module.events_topic` | Política por defecto del módulo: solo la cuenta propietaria puede operar el tópico |
+| `aws_sns_topic_subscription` | 1 por cola | `module.events_topic` | Protocolo `sqs`, con `filter_policy` y `raw_message_delivery` |
+| `aws_sqs_queue` | 1 por entrada de `queues` | `module.event_queues[key]` | FIFO o Standard, cifrado SSE-SQS |
+| `aws_sqs_queue_policy` | 1 por cola | `module.event_queues[key]` | Permite `sqs:SendMessage` solo al tópico creado (condición `aws:SourceArn`) |
 
-### 💼 Casos de Uso
+### Estructura
 
-#### FIFO (First-In-First-Out)
-- ✅ **Procesamiento de órdenes:** Garantiza que las órdenes se procesen en el orden correcto
-- ✅ **Transacciones financieras:** Orden crítico para integridad de datos
-- ✅ **Eventos de estado:** Actualizaciones que deben procesarse secuencialmente
-- ✅ **Workflow orchestration:** Pasos que dependen unos de otros
+```
+.
+├── main.tf          # Llamadas a los módulos SNS y SQS
+├── locals.tf        # Convención de nombres y tags comunes
+├── variables.tf     # Variables de entrada con validaciones
+├── outputs.tf       # Salida event_messaging_resources
+├── providers.tf     # Provider AWS (perfil y default_tags)
+├── versions.tf      # Versiones de Terraform y provider
+├── environment-vars/
+│   └── dev.tfvars.example  # Ejemplo de variables (copiar a dev.tfvars)
+├── .gitignore       # Excluye state, .terraform/ y *.tfvars
+├── LICENSE          # Licencia MIT
+├── README.md        # Esta documentación
+└── SECURITY.md      # Decisiones de seguridad y reporte de vulnerabilidades
+```
 
-#### Standard (Alto Throughput)
-- ✅ **Notificaciones masivas:** Emails, SMS, push notifications
-- ✅ **Logs y métricas:** Alto volumen donde el orden no es crítico
-- ✅ **Event broadcasting:** Distribución de eventos a múltiples servicios
-- ✅ **Background jobs:** Tareas asíncronas independientes
+### Convención de nombres
+
+| Recurso | Patrón | Ejemplo |
+|---|---|---|
+| Tópico Standard | `{env}-{project}-{component}-sns` | `dev-demo-notifications-sns` |
+| Tópico FIFO | igual, con sufijo `.fifo` | `dev-demo-notifications-sns.fifo` |
+| Cola Standard | `{env}-{project}-{key}-{component}-sqs` | `dev-demo-email-notifications-sqs` |
+| Cola FIFO | igual, con sufijo `.fifo` | `dev-demo-email-notifications-sqs.fifo` |
+
+Los módulos añaden el sufijo `.fifo` automáticamente. Todos los recursos reciben los tags `Environment`, `Project` y `ManagedBy = terraform` mediante `default_tags` del provider, más los que indiques en `tags`.
 
 ---
 
-## ⚡ Quickstart
+## 📋 Requisitos
+
+| Herramienta | Versión |
+|---|---|
+| [Terraform](https://developer.hashicorp.com/terraform/install) | `~> 1.14` |
+| Provider `hashicorp/aws` | `>= 6.67` (mínimo exigido por el módulo SNS v7) |
+| [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) | 2.x (para autenticarte y probar) |
+
+Necesitas un perfil de AWS configurado en `~/.aws/credentials` o `~/.aws/config`, con una región definida. El proyecto lo usa mediante la variable `aws_profile`.
+
+Permisos mínimos de la identidad que ejecuta Terraform: crear, modificar, leer y borrar tópicos SNS, políticas de tópico, suscripciones, colas SQS y políticas de cola (`sns:CreateTopic`, `sns:SetTopicAttributes`, `sns:Subscribe`, `sns:TagResource`, `sqs:CreateQueue`, `sqs:SetQueueAttributes`, `sqs:TagQueue`, y sus equivalentes de lectura y borrado).
+
+---
+
+## ⚡ Inicio rápido
 
 ```bash
 # 1. Clonar el repositorio
@@ -80,270 +92,271 @@ cd terraform-aws-sns-sqs-fanout
 
 # 2. Configurar variables
 cp environment-vars/dev.tfvars.example environment-vars/dev.tfvars
-# Edita dev.tfvars con tus valores
+# Edita dev.tfvars: aws_profile, project, component y queues
 
 # 3. Inicializar Terraform
 terraform init
 
 # 4. Planificar cambios
-terraform plan -var-file="environment-vars/dev.tfvars"
+terraform plan  -var-file="environment-vars/dev.tfvars"
 
 # 5. Desplegar infraestructura
 terraform apply -var-file="environment-vars/dev.tfvars"
-
 ```
 
-**⏱️ Tiempo de despliegue:** ~3 minutos
+Los archivos `*.tfvars` están en `.gitignore`. Solo se versiona el `.example`.
 
 ---
 
-## 📋 Requisitos
+## 🔧 Ejemplos de configuración
 
-| Herramienta | Versión | Verificar | Link |
-|-------------|---------|-----------| ---- |
-| Terraform | 1.14 o superior (versión mayor 1.x) | `terraform --version` |[Instalar](https://developer.hashicorp.com/terraform/install) |
-| AWS CLI | 2.0 o superior | `aws --version` | [Instalar](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) |
-| Cuenta AWS | Activa | `aws sts get-caller-identity` | N/A |
+Los dos ejemplos usan el mismo caso que [`environment-vars/dev.tfvars.example`](environment-vars/dev.tfvars.example): proyecto `demo`, componente `notifications` y las colas `api`, `email` y `audit`.
 
-<details>
-<summary>Ver permisos IAM requeridos</summary>
+### FIFO con filtrado por atributos
 
-Tu usuario AWS necesita permisos para:
-- `sns:*` (CreateTopic, SetTopicAttributes, Subscribe, etc.)
-- `sqs:*` (CreateQueue, SetQueueAttributes, etc.)
-- `iam:CreatePolicy` y `iam:GetPolicy`
-
-<!-- [Ver política IAM completa →](docs/INSTALACION.md#permisos-iam-requeridos) -->
-</details>
-
----
-
-## 🔧 Configuración Básica
-
-### Configuración Standard
+Versión resumida de `dev.tfvars.example`:
 
 ```hcl
-# Perfecto para: Notificaciones, logs, eventos no críticos
-
-env           = "dev"
-project       = "notf"  # Exactamente 4 caracteres
-functionality = "alerts"
-
-fifo_topic = false  # Standard queue
-
-queues = {
-  "email" = {
-    fifo_queue = false
-    filter_policy = {
-      channel = ["EMAIL"]
-    }
-  }
-  
-  "sms" = {
-    fifo_queue = false
-    filter_policy = {
-      channel = ["SMS"]
-    }
-  }
-}
-```
-
-### Configuración FIFO (Orden Garantizado)
-
-```hcl
-# Perfecto para: Transacciones, órdenes, operaciones financieras
-
-env           = "dev"
-project       = "shop"
-functionality = "orders"
+aws_profile = "default"
+env         = "dev"
+project     = "demo"   # exactamente 4 caracteres
+component   = "notifications"
 
 fifo_topic                  = true
 content_based_deduplication = true
 
 queues = {
-  "payment" = {
+  api = {
+    fifo_queue                  = true
+    content_based_deduplication = true
+    filter_policy_scope         = "MessageAttributes"
+    filter_policy = {
+      destination = ["API"]
+    }
+  }
+
+  email = {
+    fifo_queue                  = true
+    content_based_deduplication = true
+    visibility_timeout_seconds  = 60
+    filter_policy_scope         = "MessageAttributes"
+    filter_policy = {
+      destination = ["EMAIL"]
+      priority    = ["HIGH", "MEDIUM"]
+    }
+  }
+
+  # Sin filtro: recibe todos los mensajes
+  audit = {
     fifo_queue                  = true
     content_based_deduplication = true
     visibility_timeout_seconds  = 300
-    filter_policy = {
-      destination = ["PAYMENT"]
-      priority    = ["HIGH", "CRITICAL"]
-    }
+    message_retention_seconds   = 1209600 # 14 días
+    raw_message_delivery        = true
   }
 }
 ```
 
-<!-- [📖 Ver todas las opciones de configuración →](docs/CONFIGURACION.md) -->
+### Standard
+
+Las mismas colas sin los atributos FIFO. Para pasar de FIFO a Standard solo cambian `fifo_topic`, `fifo_queue` y `content_based_deduplication`:
+
+```hcl
+aws_profile = "default"
+env         = "dev"
+project     = "demo"
+component   = "notifications"
+
+fifo_topic = false
+
+queues = {
+  api = {
+    filter_policy_scope = "MessageAttributes"
+    filter_policy       = { destination = ["API"] }
+  }
+
+  email = {
+    visibility_timeout_seconds = 60
+    filter_policy_scope        = "MessageAttributes"
+    filter_policy = {
+      destination = ["EMAIL"]
+      priority    = ["HIGH", "MEDIUM"]
+    }
+  }
+
+  audit = {
+    visibility_timeout_seconds = 300
+    message_retention_seconds  = 1209600
+    raw_message_delivery       = true
+  }
+}
+```
 
 ---
 
-## 🎓 Ejemplos de Uso
+## 📥 Variables de entrada
 
-### Publicar un Mensaje (FIFO)
+### Contexto global
+
+| Variable | Tipo | Por defecto | Descripción |
+|---|---|---|---|
+| `aws_profile` | `string` | requerida | Perfil de AWS CLI |
+| `env` | `string` | requerida | `dev`, `qas`, `stg` o `prd` |
+| `project` | `string` | requerida | 4 caracteres, empieza con letra, minúsculas y números |
+| `component` | `string` | requerida | Componente o dominio (p. ej. `notifications`). 2 a 50 caracteres, minúsculas, números y guiones; empieza con letra y no termina en guion |
+| `tags` | `map(string)` | `{}` | Tags adicionales |
+
+### Tópico SNS
+
+| Variable | Tipo | Por defecto | Descripción |
+|---|---|---|---|
+| `fifo_topic` | `bool` | `false` | Crea un tópico FIFO |
+| `kms_master_key_id` | `string` | `alias/aws/sns` | Clave KMS del tópico |
+| `fifo_throughput_scope` | `string` | `MessageGroup` | `MessageGroup` o `Topic` (solo FIFO) |
+| `tracing_config` | `string` | `PassThrough` | `PassThrough` o `Active` (X-Ray) |
+| `content_based_deduplication` | `bool` | `false` | Deduplicación por contenido (solo FIFO) |
+
+### Colas SQS (`queues`)
+
+Mapa de objetos. La clave forma parte del nombre de la cola y de la suscripción (1 a 50 caracteres, minúsculas, números y guiones). Se requiere al menos una cola.
+
+| Atributo | Por defecto | Rango o valores |
+|---|---|---|
+| `visibility_timeout_seconds` | `30` | 0 a 43200 |
+| `message_retention_seconds` | `345600` (4 días) | 60 a 1209600 |
+| `max_message_size` | `262144` | 1024 a 262144 |
+| `delay_seconds` | `0` | 0 a 900 |
+| `receive_wait_time_seconds` | `0` | 0 a 20 (20 = long polling) |
+| `fifo_queue` | `false` | |
+| `content_based_deduplication` | `false` | Solo FIFO |
+| `deduplication_scope` | `queue` | `queue` o `messageGroup` (solo FIFO) |
+| `filter_policy_scope` | `MessageBody` | `MessageAttributes` o `MessageBody`. Se ignora si no hay filtro |
+| `filter_policy` | `{}` | Mapa de atributo a lista de valores. `{}` = sin filtro, la cola recibe todo |
+| `raw_message_delivery` | `false` | Entrega el mensaje sin el sobre de SNS |
+
+## 📤 Salidas
+
+`event_messaging_resources`:
+
+```hcl
+{
+  topic   = { name, arn }
+  queues  = { <key> = { name, arn, url } }
+  context = { environment, project }
+}
+```
 
 ```bash
-aws sns publish \
-  --topic-arn "arn:aws:sns:us-east-1:123456789012:prd-shop-orders-sns.fifo" \
-  --message '{"orderId":"ORD-001","total":150.00}' \
-  --message-attributes '{"destination":{"DataType":"String","StringValue":"PAYMENT"}}' \
-  --message-group-id "orders" \
-  --message-deduplication-id "ORD-001"
+terraform output -json event_messaging_resources
 ```
-
-### Publicar un Mensaje (Standard)
-
-```bash
-aws sns publish \
-  --topic-arn "arn:aws:sns:us-east-1:123456789012:dev-notf-alerts-sns" \
-  --message "Hello World" \
-  --message-attributes '{"destination":{"DataType":"String","StringValue":"EMAIL"}}'
-```
-
-### Consumir Mensajes (Python)
-
-```python
-import boto3
-sqs = boto3.client('sqs')
-
-response = sqs.receive_message(
-    QueueUrl='url-de-tu-cola',
-    MaxNumberOfMessages=10,
-    WaitTimeSeconds=20  # Long polling
-)
-
-for message in response.get('Messages', []):
-    print(message['Body'])
-    sqs.delete_message(
-        QueueUrl='url-de-tu-cola',
-        ReceiptHandle=message['ReceiptHandle']
-    )
-```
-
-<!-- [📚 Ver más ejemplos →](examples/) -->
 
 ---
 
-## 🆚 FIFO vs Standard
+## 🎓 Probar el flujo
 
-| Característica | FIFO | Standard |
-|----------------|------|----------|
-| **Orden de Mensajes** | ✅ Garantizado | ⚠️ Mejor esfuerzo |
-| **Deduplicación** | ✅ Automática | ❌ Manual |
-| **Throughput** | 3,000 msg/s* | ♾️ Ilimitado |
-| **Latencia** | ~20-30ms | ~10-15ms |
-| **Costo** | Igual | Igual |
+Publicar en el tópico FIFO de `dev.tfvars.example`:
 
-*Con batching y múltiples MessageGroups
+```bash
+aws sns publish \
+  --topic-arn "arn:aws:sns:<region>:<account-id>:dev-demo-notifications-sns.fifo" \
+  --message '{"notificationId":"NTF-001","to":"user@example.com"}' \
+  --message-attributes '{"destination":{"DataType":"String","StringValue":"EMAIL"},"priority":{"DataType":"String","StringValue":"HIGH"}}' \
+  --message-group-id "notifications" \
+  --message-deduplication-id "NTF-001"
+```
 
-**¿Cuándo usar cada uno?**
-- 🎯 **FIFO:** Procesamiento de órdenes, transacciones financieras, cambios de estado
-- 🚀 **Standard:** Notificaciones, logs, analytics, eventos no críticos
+Resultado esperado:
 
-<!-- [📖 Comparación Detallada →](docs/FIFO_VS_STANDARD.md) -->
+| Cola | ¿Recibe el mensaje? | Motivo |
+|---|---|---|
+| `api` | No | `destination` no es `API` |
+| `email` | Sí | `destination = EMAIL` y `priority = HIGH` |
+| `audit` | Sí | No tiene filtro |
+
+Leer de una cola:
+
+```bash
+aws sqs receive-message --queue-url "<url de la salida>" --wait-time-seconds 20
+```
+
+---
+
+## ⚠️ Reglas importantes
+
+- Una cola **FIFO** solo puede suscribirse a un tópico **FIFO**. El proyecto no valida esta combinación y el error aparece al aplicar. Un tópico FIFO sí puede entregar a colas Standard, pero esas colas pierden el orden y pueden recibir duplicados.
+- `filter_policy_scope` es `MessageBody` por defecto. Si filtras por atributos del mensaje, defínelo como `MessageAttributes`.
+- Con `raw_message_delivery = true` el consumidor recibe el cuerpo original, sin el JSON de SNS.
+- En FIFO, cada publicación requiere `MessageGroupId`, y `MessageDeduplicationId` si no usas deduplicación por contenido.
 
 ---
 
 ## 🔒 Seguridad
 
-| Característica | Descripción | Beneficio |
-|----------------|-------------|-----------|
-| **Cifrado en Tránsito** | TLS 1.2+ para todas las comunicaciones | Protección de datos en movimiento |
-| **Cifrado en Reposo** | AWS KMS (managed o custom keys) | Datos protegidos en storage |
-| **Políticas IAM Automáticas** | Generación automática de permisos SNS → SQS | Principio de menor privilegio |
-| **Validación de Permisos** | Verificación en tiempo de despliegue | Prevención de errores de acceso |
-| **No Credenciales en Código** | Usa roles IAM y profiles AWS | Seguridad por diseño |
+- SNS se cifra en reposo con `alias/aws/sns` (clave administrada por AWS) o la clave que indiques. Con la clave administrada por AWS, servicios como EventBridge o CloudWatch no pueden publicar en el tópico. Para eso usa una CMK propia.
+- SQS usa el cifrado administrado por el servicio (SSE-SQS).
+- La política del tópico solo permite operar a la cuenta propietaria.
+- Cada cola acepta mensajes únicamente del tópico creado por el proyecto.
+- No hay credenciales en el código. La autenticación usa perfiles de AWS.
+
+Más detalle, recomendaciones para producción y cómo reportar vulnerabilidades en [SECURITY.md](SECURITY.md).
 
 ---
 
-## 🧹 Limpieza de Recursos
+## 🚧 Limitaciones
 
-### Destruir Infraestructura
+- No crea colas de mensajes fallidos (DLQ). El módulo SQS lo soporta (`create_dlq`, `redrive_policy`), pero el proyecto no lo expone todavía.
+- No crea alarmas de CloudWatch.
+- No usa claves KMS administradas por el cliente para SQS.
+- El estado de Terraform es local. Configura un backend remoto para trabajo en equipo.
+- La raíz declara el provider y requiere `aws_profile`, así que no está pensada para usarse como módulo desde otro proyecto.
 
-Cuando termines de probar o ya no necesites los recursos:
+---
+
+## 🧹 Limpieza
 
 ```bash
 # Ver qué se va a destruir
 terraform plan -destroy -var-file="environment-vars/dev.tfvars"
 
-# Destruir recursos (pide confirmación)
+# Destruir (pide confirmación)
 terraform destroy -var-file="environment-vars/dev.tfvars"
-
-# O sin confirmación (cuidado)
-terraform destroy -var-file="environment-vars/dev.tfvars" -auto-approve
 ```
 
-> ⚠️ **Importante:** Destruir los recursos evita costos innecesarios. En desarrollo, destruye al finalizar cada sesión de pruebas.
+💡 SNS y SQS cobran por uso (peticiones y entregas), no por tener el tópico o las colas creados. Aun así, destruye los entornos de prueba al terminar para no dejar recursos huérfanos ni mensajes retenidos en las colas.
 
 ---
 
-## 🆘 Troubleshooting
+## 🆘 Problemas frecuentes
 
-<details>
-<summary><b>¿Los mensajes no llegan a la cola?</b></summary>
-
-**Verifica esto:**
-1. El filter policy coincide con los message attributes
-2. Los tipos de topic y cola coinciden (FIFO→FIFO o Standard→Standard)
-3. Los permisos IAM son correctos
-4. MessageGroupId está presente (solo FIFO)
-
-```bash
-# Verificar filter policy
-aws sns get-subscription-attributes --subscription-arn TU_ARN
-
-# Revisar métricas de la cola
-aws sqs get-queue-attributes --queue-url TU_URL --attribute-names All
-```
-
-<!-- [🔧 Guía Completa de Troubleshooting →](docs/TROUBLESHOOTING.md) -->
-</details>
-
-<details>
-<summary><b>¿Errores de "rate exceeded" en Terraform?</b></summary>
-
-**Solución:**
-```bash
-# Reducir paralelismo
-terraform apply -parallelism=1 -var-file="environment-vars/dev.tfvars"
-```
-</details>
-
-<details>
-<summary><b>¿Costos elevados?</b></summary>
-
-**Victorias rápidas:**
-- Habilitar long polling: `receive_wait_time_seconds = 20`
-- Usar operaciones batch cuando sea posible
-- Reducir retención en dev: `message_retention_seconds = 86400`
-- Usar filtros eficientes para evitar procesamiento innecesario
-
-<!-- [💰 Guía de Optimización de Costos →](docs/COSTOS.md) -->
-</details>
+| Síntoma | Qué revisar |
+|---|---|
+| Los mensajes no llegan a una cola | El `filter_policy` y el `filter_policy_scope` coinciden con cómo publicas. Si la cola es FIFO, el tópico también debe serlo. |
+| Error de validación al planificar | `project` debe tener 4 caracteres y `env` ser `dev`, `qas`, `stg` o `prd`. |
+| Error de versión del provider en `init` | El módulo SNS v7 exige `hashicorp/aws >= 6.67`. Ejecuta `terraform init -upgrade`. |
+| `rate exceeded` | `terraform apply -parallelism=1` |
 
 ---
 
-## 📞 Soporte
+## 🌟 Contribuir y agradecimientos
 
-- 💬 [Discusiones](https://github.com/auztinorix/terraform-aws-sns-sqs-fanout/discussions)
-- 📧 [Email](mailto:fernandez.casasola.steven@gmail.com)
+Si este proyecto te ayudó, considera:
+
+- ⭐ Darle una estrella en GitHub
+- 🐦 Compartirlo en redes sociales
+- 📝 Escribir sobre tu experiencia
+- 🤝 Contribuir con mejoras mediante issues o pull requests en [GitHub](https://github.com/auztinorix/terraform-aws-sns-sqs-fanout)
+
+Soporte y contacto: [fernandez.casasola.steven@gmail.com](mailto:fernandez.casasola.steven@gmail.com)
+
+Este proyecto se apoya en los módulos [terraform-aws-modules/sns](https://github.com/terraform-aws-modules/terraform-aws-sns) y [terraform-aws-modules/sqs](https://github.com/terraform-aws-modules/terraform-aws-sqs), mantenidos por [Anton Babenko](https://github.com/antonbabenko) y sus colaboradores. Gracias por su trabajo.
+
+**Creado con ❤️ para la comunidad AWS por [Auztinorix](https://github.com/auztinorix)**
 
 ---
 
 ## 📄 Licencia
 
-Este proyecto está bajo la Licencia MIT. Ver [LICENSE](LICENSE) para más detalles.
-
----
-
-## 🌟 Agradecimientos
-
-Si este proyecto te ayudó, considera:
-- ⭐ Darle una estrella en GitHub
-- 🐦 Compartir en redes sociales
-- 📝 Escribir sobre tu experiencia
-- 🤝 Contribuir con mejoras
-
-**Creado con ❤️ para la comunidad AWS por [Auztinorix](https://github.com/auztinorix)**
+MIT. Ver [LICENSE](LICENSE).
 
 ---
 
