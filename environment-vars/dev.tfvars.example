@@ -1,10 +1,10 @@
 ################################################################
 # Global Context
 ################################################################
-aws_profile   = "default"
-env           = "dev"   # dev, qas, stg, prd
-project       = "demo"  # 4 chars, lowercase alphanumeric
-functionality = "notifications"
+aws_profile = "default"
+env         = "dev"   # dev, qas, stg, prd
+project     = "demo"  # 4 chars, lowercase alphanumeric
+component   = "notifications"
 
 ################################################################
 # SNS Topic

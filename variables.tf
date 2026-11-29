@@ -31,13 +31,13 @@ variable "project" {
   }
 }
 
-variable "functionality" {
-  description = "Functionality or domain name for the messaging resources (e.g. 'orders', 'notifications'). Used in resource naming."
+variable "component" {
+  description = "Component or domain name for the deployed resources (e.g. 'orders', 'notifications'). Used as part of the resource naming prefix."
   type        = string
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,49}$", var.functionality))
-    error_message = "Functionality name must be 2-50 characters, start with a letter, lowercase letters, numbers and hyphens only."
+    condition     = can(regex("^[a-z]([a-z0-9-]{0,48}[a-z0-9])?$", var.component))
+    error_message = "Component name must be 2-50 characters, start with a letter, lowercase letters, numbers and hyphens only."
   }
 }
 

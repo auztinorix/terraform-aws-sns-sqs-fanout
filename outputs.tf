@@ -3,15 +3,15 @@ output "event_messaging_resources" {
 
   value = {
     topic = {
-      name = module.events_topic.name
-      arn  = module.events_topic.arn
+      name = module.events_topic.topic_name
+      arn  = module.events_topic.topic_arn
     }
 
     queues = {
       for key, value in module.event_queues : key => {
-        name = value.name
-        arn  = value.arn
-        url  = value.url
+        name = value.queue_name
+        arn  = value.queue_arn
+        url  = value.queue_url
       }
     }
 
